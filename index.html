@@ -22,6 +22,7 @@ button{background:var(--ac);color:#fff;border:0;border-radius:28px;padding:16px 
 <h1>Chrome em realidade aumentada</h1>
 <p>Entre em AR, aponte para onde quer a telinha e faça o gesto de pinça (ou use o gatilho) para fixá-la. Depois é só tocar nela com o dedo indicador: sua mão real passa por cima ou por baixo da tela com oclusão de verdade.</p>
 <p><button id="mic" style="background:#5f6368">1. Permitir microfone</button></p><button id="go">2. Entrar em AR</button>
+<p><button id="fc" style="background:#188038">Câmera frontal (sem AR)</button></p>
 <p id="msg"></p>
 <small>No celular Android (Chrome + ARCore, como o Galaxy S20 FE): toque na tela do celular para fixar a telinha e para clicar nela. Sua mão real fica na frente da tela virtual quando está mais perto da câmera (oclusão por profundidade). Câmera e mãos de verdade, mas o dedo não é rastreado no celular. No Quest 3 você toca com o dedo de verdade. Abra este link direto no Chrome.</small>
 </main>
@@ -73,7 +74,7 @@ function act(x,y){
   if(inR(x,y,720,660,980,718))return submit();
   if(Math.hypot(x-600,y-580)<66)return listening?stopRec():startRec();
   return}
- if(inR(x,y,1040,76,1100,130)){placing=true;panel.visible=false;cur=null;return}
+ if(inR(x,y,1040,76,1100,130)){if(fm){a0=null;return}placing=true;panel.visible=false;cur=null;return}
  if(inR(x,y,20,70,90,134)){page='home';query='';dirty=true;return}
  if(inR(x,y,220,76,1020,128)||(page=='home'&&inR(x,y,250,400,950,476)))openVoice();
 }
@@ -97,7 +98,7 @@ const tex=new THREE.CanvasTexture(cv);tex.encoding=THREE.sRGBEncoding;tex.anisot
 const dt=new THREE.Texture();
 const mat=new THREE.ShaderMaterial({transparent:true,uniforms:{map:{value:tex},dtex:{value:dt},uvT:{value:new THREE.Matrix4()},scale:{value:0},res:{value:new THREE.Vector2(1,1)},useD:{value:0}},
 vertexShader:'varying vec2 vUv;varying float vD;void main(){vUv=uv;vec4 mv=modelViewMatrix*vec4(position,1.);vD=-mv.z;gl_Position=projectionMatrix*mv;}',
-fragmentShader:'uniform sampler2D map;uniform sampler2D dtex;uniform mat4 uvT;uniform float scale;uniform float useD;uniform vec2 res;varying vec2 vUv;varying float vD;void main(){vec4 c=texture2D(map,vUv);if(c.a<.02)discard;if(useD>.5){vec2 nv=gl_FragCoord.xy/res;vec2 du=(uvT*vec4(nv,0.,1.)).xy;vec2 r=texture2D(dtex,du).ra;float d=(r.x*255.+r.y*65280.)*scale;if(d>0.&&d<vD-.03)discard;}gl_FragColor=c;}'});
+fragmentShader:'uniform sampler2D map;uniform sampler2D dtex;uniform mat4 uvT;uniform float scale;uniform float useD;uniform vec2 res;varying vec2 vUv;varying float vD;void main(){vec4 c=texture2D(map,vUv);if(c.a<.02)discard;if(useD>.5){vec2 nv=gl_FragCoord.xy/res;float n=0.;for(int i=0;i<5;i++){vec2 o=i==0?vec2(0.):i==1?vec2(.012,0.):i==2?vec2(-.012,0.):i==3?vec2(0.,.012):vec2(0.,-.012);vec2 du=(uvT*vec4(nv+o,0.,1.)).xy;vec2 r=texture2D(dtex,du).ra;float d=(r.x*255.+r.y*65280.)*scale;if(d>.2&&d<vD-.12)n+=1.;}if(n>3.5)discard;}gl_FragColor=c;}'});
 const panel=new THREE.Mesh(new THREE.PlaneGeometry(W,H),mat);
 panel.renderOrder=1;panel.visible=false;scene.add(panel);
 // Corpo grosso arredondado (borda de alumínio) e triângulo colorido atrás da tela
@@ -152,6 +153,26 @@ renderer.setAnimationLoop((t,frame)=>{
  if(listening&&fr%6==0)dirty=true;
  if(dirty){draw();tex.needsUpdate=true;dirty=false}
  renderer.render(scene,camera)});
+// Modo câmera frontal: vídeo da câmera + giroscópio (sem WebXR, sem profundidade)
+let fm=false,a0=null;const vid=document.createElement('video');vid.autoplay=vid.muted=vid.playsInline=true;
+const eu=new THREE.Euler(),q0=new THREE.Quaternion(),q1=new THREE.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5)),zee=new THREE.Vector3(0,0,1);
+addEventListener('deviceorientation',e=>{if(!fm||e.alpha==null)return;if(a0==null)a0=e.alpha;const r=Math.PI/180;
+ eu.set(e.beta*r,(e.alpha-a0)*r,-e.gamma*r,'YXZ');camera.quaternion.setFromEuler(eu).multiply(q1).multiply(q0.setFromAxisAngle(zee,-(window.orientation||0)*r))});
+const rc2=new THREE.Raycaster();
+renderer.domElement.addEventListener('pointerdown',e=>{
+ if(!fm)return;rc2.setFromCamera({x:e.clientX/innerWidth*2-1,y:-(e.clientY/innerHeight*2-1)},camera);
+ const h=rc2.intersectObject(panel,false)[0];if(h&&h.uv){act(h.uv.x*CW,(1-h.uv.y)*CH);dirty=true}});
+document.getElementById('fc').onclick=async()=>{
+ const m=document.getElementById('msg');
+ try{
+  vid.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});await vid.play();
+  try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}
+  Object.assign(vid.style,{position:'fixed',inset:0,width:'100%',height:'100%',objectFit:'cover',transform:'scaleX(-1)',zIndex:0});
+  const d=renderer.domElement;Object.assign(d.style,{position:'fixed',inset:0,width:'100%',height:'100%',zIndex:1,touchAction:'none'});
+  document.body.append(vid,d);document.querySelector('main').style.display='none';
+  renderer.setSize(innerWidth,innerHeight);camera.fov=50;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+  panel.position.set(0,0,-1.15);panel.rotation.set(0,0,0);panel.updateMatrixWorld(true);panel.visible=true;placing=false;fm=true;dirty=true;
+ }catch(e){m.textContent='Não foi possível abrir a câmera frontal: '+(e.message||e)}};
 document.getElementById('mic').onclick=async()=>{
  const m=document.getElementById('msg');
  try{(await navigator.mediaDevices.getUserMedia({audio:true})).getTracks().forEach(t=>t.stop());m.textContent='Microfone liberado. Agora toque em Entrar em AR.'}catch(e){m.textContent='Microfone não liberado: a pesquisa por voz pode não funcionar.'}};
