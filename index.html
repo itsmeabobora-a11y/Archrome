@@ -1,192 +1,413 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-<meta charset="utf-8">
-<title>Chrome AR</title>
-<meta name="claude:search" content="Navegador estilo Chrome flutuante em realidade aumentada (WebXR). Você posiciona a tela no ambiente, toca nela com a mão real (hand tracking) e a mão passa na frente ou atrás da tela com oclusão correta. Ao tocar na barra de pesquisa abre um painel de voz para texto. Parecido com apps de browser em headsets Quest.">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<style>
-:root{--bg:#f4f6fa;--fg:#1d2330;--mut:#5d6677;--ac:#1a73e8;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15171c;--fg:#eceff4;--mut:#a0a8b8}}
-:root[data-theme="dark"]{--bg:#15171c;--fg:#eceff4;--mut:#a0a8b8}
-html{scroll-padding-top:env(safe-area-inset-top,0px)}
-body{margin:0;background:var(--bg);color:var(--fg);font-family:Roboto,Arial,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}
-main{max-width:520px;text-align:center}
-h1{font-size:28px;margin:8px 0}p{color:var(--mut);line-height:1.5}
-button{background:var(--ac);color:#fff;border:0;border-radius:28px;padding:16px 34px;font-size:18px;font-weight:600;cursor:pointer}
-#msg{min-height:24px;color:#e8710a}small{display:block;margin-top:18px;color:var(--mut)}
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AR Bola Vermelha - Oclusão de Mão Precisa</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0d0d0d;
+      color: #fff;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+    #container {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    video { display: none; }
+    canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    #hud {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(8px);
+      padding: 14px 18px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.15);
+      max-width: 340px;
+      z-index: 10;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    #hud h1 {
+      font-size: 16px;
+      margin-bottom: 6px;
+      color: #ff4d4d;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 12px;
+      margin-top: 6px;
+    }
+    .front { background: #1f7a3e; color: #b9f6ca; }
+    .back  { background: #8a2be2; color: #e1bee7; }
+    .grab  { background: #d32f2f; color: #ffcdd2; }
+    #controls {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 0, 0, 0.75);
+      padding: 10px 18px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border: 1px solid rgba(255,255,255,0.15);
+      z-index: 10;
+      font-size: 13px;
+    }
+    input[type="range"] { accent-color: #ff3b3b; cursor: pointer; }
+    button {
+      background: #ff3b3b;
+      color: white;
+      border: none;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+  </style>
 </head>
 <body>
-<main>
-<h1>Chrome em realidade aumentada</h1>
-<p>Entre em AR, aponte para onde quer a telinha e faça o gesto de pinça (ou use o gatilho) para fixá-la. Depois é só tocar nela com o dedo indicador: sua mão real passa por cima ou por baixo da tela com oclusão de verdade.</p>
-<p><button id="mic" style="background:#5f6368">1. Permitir microfone</button></p><button id="go">2. Entrar em AR</button>
-<p><button id="fc" style="background:#188038">Câmera frontal (sem AR)</button></p>
-<p id="msg"></p>
-<small>No celular Android (Chrome + ARCore, como o Galaxy S20 FE): toque na tela do celular para fixar a telinha e para clicar nela. Sua mão real fica na frente da tela virtual quando está mais perto da câmera (oclusão por profundidade). Câmera e mãos de verdade, mas o dedo não é rastreado no celular. No Quest 3 você toca com o dedo de verdade. Abra este link direto no Chrome.</small>
-</main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script>
-const W=.6,H=.38,CW=1200,CH=760;
-const cv=document.createElement('canvas');cv.width=CW;cv.height=CH;const g=cv.getContext('2d');
-let page='home',query='',voice=false,heard='',listening=false,cur=null,dirty=true,placing=true,vmsg='',fr=0,ck='';
-const rr=(x,y,w,h,r,f,s)=>{g.beginPath();g.roundRect(x,y,w,h,r);if(f){g.fillStyle=f;g.fill()}if(s){g.strokeStyle=s;g.lineWidth=2;g.stroke()}};
-const T=(t,x,y,sz,c,al,mw)=>{g.font=`${sz}px Roboto,Arial,sans-serif`;g.fillStyle=c;g.textAlign=al||'left';g.textBaseline='middle';mw?g.fillText(t,x,y,mw):g.fillText(t,x,y)};
-const C=(x,y,r,f)=>{g.beginPath();g.arc(x,y,r,0,7);g.fillStyle=f;g.fill()};
-function logo(x,y,r){['#ea4335','#34a853','#fbbc05'].forEach((c,i)=>{g.beginPath();g.moveTo(x,y);g.arc(x,y,r,-1.57+i*2.094,-1.57+(i+1)*2.094);g.fillStyle=c;g.fill()});C(x,y,r*.46,'#fff');C(x,y,r*.36,'#1a73e8')}
-function draw(){
- g.clearRect(0,0,CW,CH);
- rr(0,0,CW,CH,40,'#171819');
- rr(24,12,290,52,[16,16,0,0],'#35363a');logo(56,38,12);T('Nova guia',84,39,22,'#e8eaed');T('×',284,38,28,'#9aa0a6','center');T('+',350,38,34,'#9aa0a6','center');
- rr(0,64,CW,76,0,'#35363a');
- T('←',50,102,36,'#bdc1c6','center');T('→',110,102,36,'#5f6368','center');T('⟳',170,102,34,'#bdc1c6','center');
- rr(220,76,800,52,26,'#202124');T('🔍',252,103,22,'#9aa0a6','center');
- T(page=='home'?'Pesquise ou digite um URL':'google.com/search?q='+query,282,103,23,page=='home'?'#9aa0a6':'#e8eaed','left',690);
- T('📍',1070,103,28,'#fff','center');C(1135,102,24,'#8ab4f8');T('C',1135,103,26,'#0b2a55','center');
- rr(0,140,CW,CH-140,[0,0,40,40],'#292a2d');
- if(page=='home'){
-  logo(600,236,64);T('Chrome',600,336,68,'#e8eaed','center');
-  rr(250,400,700,76,38,'#35363a');T('🔍',296,439,26,'#9aa0a6','center');T('Toque para pesquisar por voz',340,439,28,'#9aa0a6','left',500);
-  C(902,438,28,'#1a73e8');T('🎤',902,439,26,'#fff','center');
-  ['#ea4335','#fbbc05','#34a853','#1a73e8','#a142f4'].forEach((c,i)=>{const x=380+110*i;C(x+30,578,38,'#35363a');C(x+30,578,18,c);T(['Gmail','Mapas','Drive','Agenda','Fotos'][i],x+30,642,20,'#bdc1c6','center')});
- }else{
-  T('Resultados para “'+query+'”',120,196,36,'#e8eaed','left',960);
-  for(let i=0;i<3;i++){rr(120,240+140*i,960,118,22,'#35363a');T('Resultado de demonstração '+(i+1),150,278+140*i,28,'#8ab4f8','left',880);rr(150,306+140*i,780,12,6,'#4a4c50');rr(150,332+140*i,540,12,6,'#4a4c50')}
-  T('Demonstração visual: sem conexão real com a web',600,700,20,'#9aa0a6','center');
- }
- if(voice){
-  rr(0,140,CW,CH-140,[0,0,40,40],'rgba(0,0,0,.5)');
-  rr(180,350,840,380,36,'#2d2e31','#5f6368');
-  T(vmsg||(listening?'Ouvindo…':'Toque no microfone para falar'),600,398,30,vmsg?'#f28b82':'#e8eaed','center',760);
-  T(heard.slice(-44)||'Diga o que quer pesquisar',600,470,40,heard?'#fff':'#80868b','center',780);
-  const pr=listening?8*Math.sin(fr/4)+8:0;C(600,580,62+pr,'rgba(234,67,53,.25)');C(600,580,46,listening?'#ea4335':'#5f6368');T('🎤',600,581,40,'#fff','center');
-  rr(220,660,260,58,29,'#3c4043');T('Cancelar',350,690,24,'#e8eaed','center');
-  rr(720,660,260,58,29,'#1a73e8');T('Pesquisar',850,690,24,'#fff','center');
- }
- T('profundidade: '+(dm||'indisponível'),1180,744,16,'#80868b','right');
- if(cur){const d=cur.z<.012;g.beginPath();g.arc(cur.x,cur.y,12+Math.min(cur.z,.12)*220,0,7);g.lineWidth=5;g.strokeStyle='#fff';g.stroke();if(d)C(cur.x,cur.y,14,'rgba(26,115,232,.9)')}
-}
-const inR=(x,y,a,b,c,d)=>x>a&&x<c&&y>b&&y<d;
-function act(x,y){
- if(voice){
-  if(inR(x,y,220,660,480,718))return closeVoice();
-  if(inR(x,y,720,660,980,718))return submit();
-  if(Math.hypot(x-600,y-580)<66)return listening?stopRec():startRec();
-  return}
- if(inR(x,y,1040,76,1100,130)){if(fm){a0=null;return}placing=true;panel.visible=false;cur=null;return}
- if(inR(x,y,20,70,90,134)){page='home';query='';dirty=true;return}
- if(inR(x,y,220,76,1020,128)||(page=='home'&&inR(x,y,250,400,950,476)))openVoice();
-}
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec;
-function startRec(){
- if(!SR){vmsg='Voz não suportada neste navegador';dirty=true;return}
- rec=new SR();rec.lang='pt-BR';rec.interimResults=true;
- rec.onresult=e=>{heard=[...e.results].map(r=>r[0].transcript).join('');if(e.results[e.results.length-1].isFinal)setTimeout(submit,900);dirty=true};
- rec.onend=()=>{listening=false;dirty=true};
- rec.onerror=e=>{vmsg='Erro de voz: '+e.error;listening=false;dirty=true};
- try{rec.start();listening=true;vmsg=''}catch(e){}dirty=true}
-function stopRec(){try{rec&&rec.stop()}catch(e){}listening=false;dirty=true}
-function openVoice(){voice=true;heard='';vmsg='';startRec();dirty=true}
-function closeVoice(){stopRec();voice=false;dirty=true}
-function submit(){if(!voice)return;stopRec();voice=false;if(heard.trim()){query=heard.trim();page='results'}dirty=true}
 
-const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
-renderer.setPixelRatio(devicePixelRatio);renderer.outputEncoding=THREE.sRGBEncoding;renderer.xr.enabled=true;
-const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera();
-const tex=new THREE.CanvasTexture(cv);tex.encoding=THREE.sRGBEncoding;tex.anisotropy=8;
-const dt=new THREE.Texture();
-const mat=new THREE.ShaderMaterial({transparent:true,uniforms:{map:{value:tex},dtex:{value:dt},uvT:{value:new THREE.Matrix4()},scale:{value:0},res:{value:new THREE.Vector2(1,1)},useD:{value:0}},
-vertexShader:'varying vec2 vUv;varying float vD;void main(){vUv=uv;vec4 mv=modelViewMatrix*vec4(position,1.);vD=-mv.z;gl_Position=projectionMatrix*mv;}',
-fragmentShader:'uniform sampler2D map;uniform sampler2D dtex;uniform mat4 uvT;uniform float scale;uniform float useD;uniform vec2 res;varying vec2 vUv;varying float vD;void main(){vec4 c=texture2D(map,vUv);if(c.a<.02)discard;if(useD>.5){vec2 nv=gl_FragCoord.xy/res;float n=0.;for(int i=0;i<5;i++){vec2 o=i==0?vec2(0.):i==1?vec2(.012,0.):i==2?vec2(-.012,0.):i==3?vec2(0.,.012):vec2(0.,-.012);vec2 du=(uvT*vec4(nv+o,0.,1.)).xy;vec2 r=texture2D(dtex,du).ra;float d=(r.x*255.+r.y*65280.)*scale;if(d>.2&&d<vD-.12)n+=1.;}if(n>3.5)discard;}gl_FragColor=c;}'});
-const panel=new THREE.Mesh(new THREE.PlaneGeometry(W,H),mat);
-panel.renderOrder=1;panel.visible=false;scene.add(panel);
-// Corpo grosso arredondado (borda de alumínio) e triângulo colorido atrás da tela
-const sh=new THREE.Shape(),w=W/2,h=H/2,r=.02;
-sh.moveTo(-w+r,-h);sh.lineTo(w-r,-h);sh.quadraticCurveTo(w,-h,w,-h+r);sh.lineTo(w,h-r);sh.quadraticCurveTo(w,h,w-r,h);sh.lineTo(-w+r,h);sh.quadraticCurveTo(-w,h,-w,h-r);sh.lineTo(-w,-h+r);sh.quadraticCurveTo(-w,-h,-w+r,-h);
-const slab=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:.02,bevelEnabled:false}),[new THREE.MeshBasicMaterial({color:0x3a3c41}),new THREE.MeshBasicMaterial({color:0x9a9da5})]);
-slab.position.z=-.0215;panel.add(slab);
+<div id="hud">
+  <h1>AR Oclusão de Mão</h1>
+  <div id="status">Carregando modelo de visão computacional...</div>
+  <div id="layer-badge" class="badge back">Aguardando mão...</div>
+  <p style="margin-top: 8px; color: #ccc; font-size: 12px;">
+    • <b>Aproxime a mão</b> da câmera: passa <b>POR CIMA</b> da bola.<br>
+    • <b>Afaste a mão</b> para trás: passa <b>POR BAIXO</b> da bola.<br>
+    • <b>Pinça (polegar + indicador)</b>: pega e move a bola.
+  </p>
+</div>
 
-const reticle=new THREE.Mesh(new THREE.RingGeometry(.08,.1,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x1a73e8}));
-reticle.matrixAutoUpdate=false;reticle.visible=false;scene.add(reticle);
-// Oclusão: esferas invisíveis (só escrevem profundidade) nas articulações da mão real
-const sph=new THREE.SphereGeometry(1,10,8),occ=new THREE.MeshBasicMaterial({colorWrite:false});
-const hands=[0,1].map(i=>{const h=renderer.xr.getHand(i);scene.add(h);const c=renderer.xr.getController(i);c.addEventListener('select',place);scene.add(c);return h});
-const S=[{armed:false},{armed:false}];let hts=null,glb=null,dm=null,dtx=null;
-function place(e){
- if(!placing){tapRay(e.target);return}
- const xc=renderer.xr.getCamera(camera),cp=new THREE.Vector3().setFromMatrixPosition(xc.matrixWorld),p=new THREE.Vector3();
- if(reticle.visible)p.setFromMatrixPosition(reticle.matrix);
- else{xc.getWorldDirection(p);p.y=0;p.normalize().multiplyScalar(.7).add(cp);p.y=cp.y-.4}
- p.y=Math.max(p.y+H/2+.02,cp.y-.35);
- panel.position.copy(p);panel.rotation.set(0,Math.atan2(cp.x-p.x,cp.z-p.z),0);panel.updateMatrixWorld(true);
- panel.visible=true;placing=false;reticle.visible=false;dirty=true;S.forEach(s=>s.armed=false)}
-const rc=new THREE.Raycaster(),tm=new THREE.Matrix4();
-function tapRay(c){
- if(!panel.visible)return;
- tm.identity().extractRotation(c.matrixWorld);rc.ray.origin.setFromMatrixPosition(c.matrixWorld);rc.ray.direction.set(0,0,-1).applyMatrix4(tm);
- const h=rc.intersectObject(panel,false)[0];if(h&&h.uv){act(h.uv.x*CW,(1-h.uv.y)*CH);dirty=true}}
-const tip=new THREE.Vector3();
-function touch(){
- if(!panel.visible){if(cur){cur=null;ck=''}return}
- let b=null;
- hands.forEach((h,i)=>{
-  const j=h.joints['index-finger-tip'],st=S[i];let c=null;
-  if(j&&j.visible){tip.setFromMatrixPosition(j.matrixWorld);panel.worldToLocal(tip);
-   if(Math.abs(tip.x)<W/2&&Math.abs(tip.y)<H/2&&tip.z>-.03&&tip.z<.15)c={x:(tip.x/W+.5)*CW,y:(.5-tip.y/H)*CH,z:tip.z}}
-  if(c){
-   if(c.z>.03)st.armed=true;
-   if(c.z<.012&&st.armed){st.armed=false;act(c.x,c.y);dirty=true}
-   if(!b||c.z<b.z)b=c}
-  else st.armed=false});
- const k=b?`${b.x>>3},${b.y>>3},${b.z<.012?99:(b.z*60|0)}`:'';
- if(k!==ck){ck=k;cur=b;dirty=true}}
-renderer.setAnimationLoop((t,frame)=>{
- if(frame&&hts&&placing){const r=frame.getHitTestResults(hts);
-  if(r.length){reticle.visible=true;reticle.matrix.fromArray(r[0].getPose(renderer.xr.getReferenceSpace()).transform.matrix)}else reticle.visible=false}
- hands.forEach(h=>{for(const k in h.joints){const j=h.joints[k];if(!j.userData.o){const m=new THREE.Mesh(sph,occ);m.renderOrder=-1;m.scale.setScalar((j.jointRadius||.01)*1.8);j.add(m);j.userData.o=1}}});
- touch();fr++;
- if(frame&&dm){try{const v=frame.getViewerPose(renderer.xr.getReferenceSpace()).views[0],u=mat.uniforms,vp=frame.session.renderState.baseLayer.getViewport(v);let di=null;
-  if(dm=='gpu'){di=glb.getDepthInformation(v);if(di)renderer.properties.get(dt).__webglTexture=di.texture}
-  else{di=frame.getDepthInformation(v);if(di){const a=new Uint8Array(di.data);if(!dtx||dtx.image.width!==di.width||dtx.image.height!==di.height){dtx=new THREE.DataTexture(a,di.width,di.height,THREE.LuminanceAlphaFormat,THREE.UnsignedByteType);dtx.unpackAlignment=1;dtx.minFilter=dtx.magFilter=THREE.NearestFilter}else dtx.image.data=a;dtx.needsUpdate=true;u.dtex.value=dtx}}
-  if(di){u.uvT.value.fromArray(di.normDepthBufferFromNormView.matrix);u.scale.value=di.rawValueToMeters;u.res.value.set(vp.width,vp.height);u.useD.value=1}else u.useD.value=0}catch(e){mat.uniforms.useD.value=0}}
- if(listening&&fr%6==0)dirty=true;
- if(dirty){draw();tex.needsUpdate=true;dirty=false}
- renderer.render(scene,camera)});
-// Modo câmera frontal: vídeo da câmera + giroscópio (sem WebXR, sem profundidade)
-let fm=false,a0=null;const vid=document.createElement('video');vid.autoplay=vid.muted=vid.playsInline=true;
-const eu=new THREE.Euler(),q0=new THREE.Quaternion(),q1=new THREE.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5)),zee=new THREE.Vector3(0,0,1);
-addEventListener('deviceorientation',e=>{if(!fm||e.alpha==null)return;if(a0==null)a0=e.alpha;const r=Math.PI/180;
- eu.set(e.beta*r,(e.alpha-a0)*r,-e.gamma*r,'YXZ');camera.quaternion.setFromEuler(eu).multiply(q1).multiply(q0.setFromAxisAngle(zee,-(window.orientation||0)*r))});
-const rc2=new THREE.Raycaster();
-renderer.domElement.addEventListener('pointerdown',e=>{
- if(!fm)return;rc2.setFromCamera({x:e.clientX/innerWidth*2-1,y:-(e.clientY/innerHeight*2-1)},camera);
- const h=rc2.intersectObject(panel,false)[0];if(h&&h.uv){act(h.uv.x*CW,(1-h.uv.y)*CH);dirty=true}});
-document.getElementById('fc').onclick=async()=>{
- const m=document.getElementById('msg');
- try{
-  vid.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});await vid.play();
-  try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}
-  Object.assign(vid.style,{position:'fixed',inset:0,width:'100%',height:'100%',objectFit:'cover',transform:'scaleX(-1)',zIndex:0});
-  const d=renderer.domElement;Object.assign(d.style,{position:'fixed',inset:0,width:'100%',height:'100%',zIndex:1,touchAction:'none'});
-  document.body.append(vid,d);document.querySelector('main').style.display='none';
-  renderer.setSize(innerWidth,innerHeight);camera.fov=50;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
-  panel.position.set(0,0,-1.15);panel.rotation.set(0,0,0);panel.updateMatrixWorld(true);panel.visible=true;placing=false;fm=true;dirty=true;
- }catch(e){m.textContent='Não foi possível abrir a câmera frontal: '+(e.message||e)}};
-document.getElementById('mic').onclick=async()=>{
- const m=document.getElementById('msg');
- try{(await navigator.mediaDevices.getUserMedia({audio:true})).getTracks().forEach(t=>t.stop());m.textContent='Microfone liberado. Agora toque em Entrar em AR.'}catch(e){m.textContent='Microfone não liberado: a pesquisa por voz pode não funcionar.'}};
-document.getElementById('go').onclick=async()=>{
- const msg=document.getElementById('msg');msg.textContent='';
- try{
-  if(!navigator.xr||!(await navigator.xr.isSessionSupported('immersive-ar'))){msg.textContent='Este dispositivo/navegador não suporta AR imersiva (WebXR). Abra no navegador de um Quest 3.';return}
-  const s=await navigator.xr.requestSession('immersive-ar',{optionalFeatures:['hit-test','hand-tracking','depth-sensing'],depthSensing:{usagePreference:['cpu-optimized','gpu-optimized'],dataFormatPreference:['luminance-alpha']}});
-  renderer.xr.setReferenceSpaceType('local');await renderer.xr.setSession(s);
-  dm=null;try{if(s.depthUsage==='gpu-optimized'&&window.XRWebGLBinding){glb=new XRWebGLBinding(s,renderer.getContext());dm='gpu'}else if(s.depthUsage==='cpu-optimized')dm='cpu'}catch(e){glb=null;dm=null}dirty=true;
-  placing=true;panel.visible=false;
-  try{hts=await s.requestHitTestSource({space:await s.requestReferenceSpace('viewer')})}catch(e){hts=null}
-  s.addEventListener('end',()=>{hts=null;glb=null;dm=null;stopRec();voice=false;placing=true;panel.visible=false});
- }catch(e){msg.textContent='Não foi possível iniciar a AR: '+(e.message||e)}};
+<div id="controls">
+  <label for="ballDepthSlider">Profundidade da Bola:</label>
+  <input id="ballDepthSlider" type="range" min="0.10" max="0.28" step="0.005" value="0.17" />
+  <button id="resetBtn">Centralizar</button>
+</div>
+
+<div id="container">
+  <video id="webcam" autoplay playsinline></video>
+  <canvas id="output"></canvas>
+</div>
+
+<script type="module">
+  import {
+    FilesetResolver,
+    HandLandmarker
+  } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+  const video = document.getElementById("webcam");
+  const canvas = document.getElementById("output");
+  const ctx = canvas.getContext("2d");
+  const statusEl = document.getElementById("status");
+  const badgeEl = document.getElementById("layer-badge");
+  const depthSlider = document.getElementById("ballDepthSlider");
+  const resetBtn = document.getElementById("resetBtn");
+
+  const handMaskCanvas = document.createElement("canvas");
+  const handMaskCtx = handMaskCanvas.getContext("2d");
+
+  let handLandmarker = null;
+  let lastVideoTime = -1;
+
+  const ball = {
+    x: 0.5,
+    y: 0.5,
+    baseRadius: 58,
+    depthScore: parseFloat(depthSlider.value),
+    isGrabbed: false
+  };
+
+  depthSlider.addEventListener("input", () => {
+    ball.depthScore = parseFloat(depthSlider.value);
+  });
+
+  resetBtn.addEventListener("click", () => {
+    ball.x = 0.5;
+    ball.y = 0.5;
+    ball.depthScore = 0.17;
+    depthSlider.value = 0.17;
+  });
+
+  async function initMediaPipe() {
+    const vision = await FilesetResolver.forVisionTasks(
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+    );
+    handLandmarker = await HandLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath:
+          "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+        delegate: "GPU"
+      },
+      runningMode: "VIDEO",
+      numHands: 2,
+      minHandDetectionConfidence: 0.65,
+      minHandPresenceConfidence: 0.65,
+      minTrackingConfidence: 0.65
+    });
+
+    startCamera();
+  }
+
+  async function startCamera() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+        audio: false
+      });
+      video.srcObject = stream;
+      video.addEventListener("loadeddata", () => {
+        statusEl.textContent = "Câmera ativa • Mova a mão livremente";
+        requestAnimationFrame(renderLoop);
+      });
+    } catch (err) {
+      statusEl.textContent = "Erro ao acessar câmera: " + err.message;
+    }
+  }
+
+  function estimateHandDepth(landmarks) {
+    const wrist = landmarks[0];
+    const indexMcp = landmarks[5];
+    const pinkyMcp = landmarks[17];
+    const middleMcp = landmarks[9];
+
+    const d1 = Math.hypot(indexMcp.x - wrist.x, indexMcp.y - wrist.y);
+    const d2 = Math.hypot(pinkyMcp.x - wrist.x, pinkyMcp.y - wrist.y);
+    const d3 = Math.hypot(middleMcp.x - wrist.x, middleMcp.y - wrist.y);
+    return (d1 + d2 + d3) / 3;
+  }
+
+  function drawRedBall(cx, cy, radius, grabbed) {
+    ctx.save();
+
+    ctx.beginPath();
+    ctx.arc(cx + 8, cy + 12, radius * 0.96, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    ctx.fill();
+
+    const grad = ctx.createRadialGradient(
+      cx - radius * 0.32,
+      cy - radius * 0.32,
+      radius * 0.08,
+      cx,
+      cy,
+      radius
+    );
+    grad.addColorStop(0, "#ff9e9e");
+    grad.addColorStop(0.25, "#ff2a2a");
+    grad.addColorStop(0.75, "#b80000");
+    grad.addColorStop(1, "#4a0000");
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    if (grabbed) {
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+      ctx.stroke();
+    }
+
+    ctx.beginPath();
+    ctx.ellipse(
+      cx - radius * 0.32,
+      cy - radius * 0.32,
+      radius * 0.22,
+      radius * 0.12,
+      -Math.PI / 4,
+      0,
+      Math.PI * 2
+    );
+    ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawHandOcclusionMask(landmarks, w, h, handDepth) {
+    handMaskCanvas.width = w;
+    handMaskCanvas.height = h;
+    handMaskCtx.clearRect(0, 0, w, h);
+
+    const pt = (idx) => ({
+      x: (1 - landmarks[idx].x) * w,
+      y: landmarks[idx].y * h
+    });
+
+    const scale = Math.max(0.6, handDepth / 0.16);
+
+    handMaskCtx.save();
+    handMaskCtx.fillStyle = "#ffffff";
+    handMaskCtx.strokeStyle = "#ffffff";
+    handMaskCtx.lineCap = "round";
+    handMaskCtx.lineJoin = "round";
+
+    const palmIndices = [0, 1, 2, 5, 9, 13, 17];
+    handMaskCtx.beginPath();
+    palmIndices.forEach((idx, i) => {
+      const p = pt(idx);
+      if (i === 0) handMaskCtx.moveTo(p.x, p.y);
+      else handMaskCtx.lineTo(p.x, p.y);
+    });
+    handMaskCtx.closePath();
+    handMaskCtx.fill();
+    handMaskCtx.lineWidth = 26 * scale;
+    handMaskCtx.stroke();
+
+    const fingers = [
+      { joints: [1, 2, 3, 4], width: 22 * scale },
+      { joints: [5, 6, 7, 8], width: 19 * scale },
+      { joints: [9, 10, 11, 12], width: 20 * scale },
+      { joints: [13, 14, 15, 16], width: 18 * scale },
+      { joints: [17, 18, 19, 20], width: 15 * scale }
+    ];
+
+    for (const f of fingers) {
+      for (let i = 0; i < f.joints.length - 1; i++) {
+        const p1 = pt(f.joints[i]);
+        const p2 = pt(f.joints[i + 1]);
+        handMaskCtx.beginPath();
+        handMaskCtx.moveTo(p1.x, p1.y);
+        handMaskCtx.lineTo(p2.x, p2.y);
+        handMaskCtx.lineWidth = f.width * (1 - i * 0.14);
+        handMaskCtx.stroke();
+      }
+    }
+
+    const wrist = pt(0);
+    const mid = pt(9);
+    const dx = wrist.x - mid.x;
+    const dy = wrist.y - mid.y;
+    handMaskCtx.beginPath();
+    handMaskCtx.moveTo(wrist.x, wrist.y);
+    handMaskCtx.lineTo(wrist.x + dx * 0.9, wrist.y + dy * 0.9);
+    handMaskCtx.lineWidth = 54 * scale;
+    handMaskCtx.stroke();
+
+    handMaskCtx.filter = "blur(2.5px)";
+    handMaskCtx.drawImage(handMaskCanvas, 0, 0);
+    handMaskCtx.filter = "none";
+
+    handMaskCtx.globalCompositeOperation = "source-in";
+    handMaskCtx.save();
+    handMaskCtx.translate(w, 0);
+    handMaskCtx.scale(-1, 1);
+    handMaskCtx.drawImage(video, 0, 0, w, h);
+    handMaskCtx.restore();
+
+    handMaskCtx.restore();
+
+    ctx.drawImage(handMaskCanvas, 0, 0);
+  }
+
+  function renderLoop() {
+    if (video.readyState >= 2) {
+      const w = video.videoWidth;
+      const h = video.videoHeight;
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+
+      ctx.save();
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, 0, 0, w, h);
+      ctx.restore();
+
+      let results = null;
+      if (video.currentTime !== lastVideoTime) {
+        lastVideoTime = video.currentTime;
+        results = handLandmarker.detectForVideo(video, performance.now());
+      }
+
+      const handsInFront = [];
+      let anyGrabbing = false;
+
+      if (results && results.landmarks && results.landmarks.length > 0) {
+        for (const landmarks of results.landmarks) {
+          const handDepth = estimateHandDepth(landmarks);
+
+          const thumbX = (1 - landmarks[4].x) * w;
+          const thumbY = landmarks[4].y * h;
+          const indexX = (1 - landmarks[8].x) * w;
+          const indexY = landmarks[8].y * h;
+
+          const pinchDist = Math.hypot(thumbX - indexX, thumbY - indexY);
+          const pinchCenterX = (thumbX + indexX) / 2;
+          const pinchCenterY = (thumbY + indexY) / 2;
+
+          const ballPxX = ball.x * w;
+          const ballPxY = ball.y * h;
+          const currentRadius = ball.baseRadius * (ball.depthScore / 0.17);
+          const distToBall = Math.hypot(pinchCenterX - ballPxX, pinchCenterY - ballPxY);
+
+          const pinchThreshold = Math.max(38, 220 * handDepth);
+          if (pinchDist < pinchThreshold && (distToBall < currentRadius * 1.45 || ball.isGrabbed)) {
+            anyGrabbing = true;
+            ball.x = pinchCenterX / w;
+            ball.y = pinchCenterY / h;
+            ball.depthScore = ball.depthScore * 0.85 + handDepth * 0.15;
+            depthSlider.value = ball.depthScore.toFixed(3);
+          }
+
+          if (handDepth >= ball.depthScore - 0.004) {
+            handsInFront.push({ landmarks, handDepth });
+          }
+        }
+      }
+
+      ball.isGrabbed = anyGrabbing;
+
+      const dynamicRadius = Math.max(24, Math.min(140, ball.baseRadius * (ball.depthScore / 0.17)));
+      drawRedBall(ball.x * w, ball.y * h, dynamicRadius, ball.isGrabbed);
+
+      for (const item of handsInFront) {
+        drawHandOcclusionMask(item.landmarks, w, h, item.handDepth);
+      }
+
+      if (ball.isGrabbed) {
+        badgeEl.textContent = "SEGURANDO A BOLA (Pinça ativa)";
+        badgeEl.className = "badge grab";
+      } else if (handsInFront.length > 0) {
+        badgeEl.textContent = "MÃO NA FRENTE (Por cima da bola)";
+        badgeEl.className = "badge front";
+      } else if (results && results.landmarks && results.landmarks.length > 0) {
+        badgeEl.textContent = "MÃO ATRÁS (Por baixo da bola)";
+        badgeEl.className = "badge back";
+      } else {
+        badgeEl.textContent = "Mostre a mão para a câmera";
+        badgeEl.className = "badge back";
+      }
+    }
+
+    requestAnimationFrame(renderLoop);
+  }
+
+  initMediaPipe();
 </script>
 </body>
 </html>
