@@ -1,413 +1,192 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AR Bola Vermelha - Oclusão de Mão Precisa</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background: #0d0d0d;
-      color: #fff;
-      font-family: system-ui, -apple-system, sans-serif;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      min-height: 100vh;
-      overflow: hidden;
-    }
-    #container {
-      position: relative;
-      width: 100vw;
-      height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    video { display: none; }
-    canvas {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-    #hud {
-      position: fixed;
-      top: 16px;
-      left: 16px;
-      background: rgba(0, 0, 0, 0.72);
-      backdrop-filter: blur(8px);
-      padding: 14px 18px;
-      border-radius: 12px;
-      border: 1px solid rgba(255,255,255,0.15);
-      max-width: 340px;
-      z-index: 10;
-      font-size: 14px;
-      line-height: 1.45;
-    }
-    #hud h1 {
-      font-size: 16px;
-      margin-bottom: 6px;
-      color: #ff4d4d;
-    }
-    .badge {
-      display: inline-block;
-      padding: 3px 8px;
-      border-radius: 6px;
-      font-weight: 600;
-      font-size: 12px;
-      margin-top: 6px;
-    }
-    .front { background: #1f7a3e; color: #b9f6ca; }
-    .back  { background: #8a2be2; color: #e1bee7; }
-    .grab  { background: #d32f2f; color: #ffcdd2; }
-    #controls {
-      position: fixed;
-      bottom: 18px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: rgba(0, 0, 0, 0.75);
-      padding: 10px 18px;
-      border-radius: 999px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      border: 1px solid rgba(255,255,255,0.15);
-      z-index: 10;
-      font-size: 13px;
-    }
-    input[type="range"] { accent-color: #ff3b3b; cursor: pointer; }
-    button {
-      background: #ff3b3b;
-      color: white;
-      border: none;
-      padding: 6px 12px;
-      border-radius: 999px;
-      cursor: pointer;
-      font-weight: 600;
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Sandbox AR</title>
+<style>
+:root{--ink:#102028;--paper:#f5fbfa;--mint:#5ff2c4;--coral:#ff6b6b}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#102028;color:var(--paper);font:14px 'Trebuchet MS',system-ui,sans-serif}
+video,canvas{position:fixed;inset:0;width:100%;height:100%}
+video{object-fit:cover}
+canvas{touch-action:none}
+.bar{position:fixed;left:0;right:0;display:flex;gap:6px;overflow-x:auto;padding:8px;z-index:2}
+#top{top:env(safe-area-inset-top,0)}
+#dock{bottom:env(safe-area-inset-bottom,0);flex-direction:column;overflow:visible}
+.row{display:flex;gap:6px;overflow-x:auto}
+button{flex:none;border:0;border-radius:12px;padding:10px 13px;background:#102028cc;color:var(--paper);font:inherit}
+button.on{background:var(--mint);color:var(--ink);font-weight:700}
+#edit{align-items:center;background:#102028cc;border-radius:12px;padding:6px}#edit[hidden]{display:none}#iCol{width:46px;height:40px;border:0;background:none;flex:none}#iScale{flex:1;min-width:80px;accent-color:var(--mint)}#oScale{min-width:38px}
+#items button{min-width:76px;border-bottom:3px solid var(--mint)}
+#msg{position:fixed;top:64px;left:12px;right:12px;text-align:center;text-shadow:0 1px 4px #000;pointer-events:none;z-index:2}
+#start{position:fixed;inset:0;z-index:5;background:var(--ink);display:flex;flex-direction:column;justify-content:center;gap:16px;padding:28px}
+#start h1{font-size:44px;line-height:1;color:var(--mint)}
+#start button{background:var(--mint);color:var(--ink);font-weight:700;padding:16px}
+</style>
 </head>
 <body>
-
-<div id="hud">
-  <h1>AR Oclusão de Mão</h1>
-  <div id="status">Carregando modelo de visão computacional...</div>
-  <div id="layer-badge" class="badge back">Aguardando mão...</div>
-  <p style="margin-top: 8px; color: #ccc; font-size: 12px;">
-    • <b>Aproxime a mão</b> da câmera: passa <b>POR CIMA</b> da bola.<br>
-    • <b>Afaste a mão</b> para trás: passa <b>POR BAIXO</b> da bola.<br>
-    • <b>Pinça (polegar + indicador)</b>: pega e move a bola.
-  </p>
+<video id="v" playsinline muted autoplay></video>
+<canvas id="c"></canvas>
+<div class="bar" id="top">
+<button id="bCam">Virar câmera</button><button id="bGrav">Gravidade</button><button id="bDup">Duplicar</button><button id="bDel">Apagar</button><button id="bSave">Salvar</button><button id="bLoad">Carregar</button><button id="bPhoto">Foto</button><button id="bClear">Limpar</button>
 </div>
-
-<div id="controls">
-  <label for="ballDepthSlider">Profundidade da Bola:</label>
-  <input id="ballDepthSlider" type="range" min="0.10" max="0.28" step="0.005" value="0.17" />
-  <button id="resetBtn">Centralizar</button>
+<div id="msg"></div>
+<div class="bar" id="dock"><div class="row" id="edit" hidden><input type="color" id="iCol" aria-label="Cor" value="#5ff2c4"><input type="range" id="iScale" aria-label="Escala" min="0.2" max="4" step="0.05"><output id="oScale"></output><button id="bPin">Ancorar</button></div><div class="row" id="items"></div><div class="row" id="tabs"></div></div>
+<div id="start">
+<h1>Sandbox<br>AR</h1>
+<p>Monte o quarto dos seus sonhos. Junte o polegar e o indicador para pegar um objeto, solte para largar. Com as duas mãos no mesmo objeto, afaste para aumentar.</p>
+<button id="go">Abrir câmera</button>
+<p id="err"></p>
 </div>
-
-<div id="container">
-  <video id="webcam" autoplay playsinline></video>
-  <canvas id="output"></canvas>
-</div>
-
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 <script type="module">
-  import {
-    FilesetResolver,
-    HandLandmarker
-  } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+import * as T from 'three';
+const $=id=>document.getElementById(id), v=$('v'), cv=$('c');
+const R=new T.WebGLRenderer({canvas:cv,alpha:true,antialias:true,preserveDrawingBuffer:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));
+const S=new T.Scene(), cam=new T.PerspectiveCamera(60,1,.02,50), FLOOR=-1;
+S.add(new T.HemisphereLight(0xffffff,0x556070,2));
+const sun=new T.DirectionalLight(0xffffff,1.5);sun.position.set(2,4,1);S.add(sun);
 
-  const video = document.getElementById("webcam");
-  const canvas = document.getElementById("output");
-  const ctx = canvas.getContext("2d");
-  const statusEl = document.getElementById("status");
-  const badgeEl = document.getElementById("layer-badge");
-  const depthSlider = document.getElementById("ballDepthSlider");
-  const resetBtn = document.getElementById("resetBtn");
+/* ---------- catálogo ---------- */
+const mat=c=>new T.MeshStandardMaterial({color:c,roughness:.5,side:T.DoubleSide});
+function P(g,geo,c,x=0,y=0,z=0,rx=0,rz=0){const m=new T.Mesh(geo,mat(c));m.position.set(x,y,z);m.rotation.set(rx,0,rz);g.add(m);return m}
+const B=(x,y,z)=>new T.BoxGeometry(x,y,z), C=(a,b,h,s=20)=>new T.CylinderGeometry(a,b,h,s), E=(r)=>new T.SphereGeometry(r,20,14), K=(r,h,s=20)=>new T.ConeGeometry(r,h,s);
+const four=(f,x,z)=>[[-x,-z],[x,-z],[-x,z],[x,z]].forEach(p=>f(...p));
+const OBJ={
+Cadeira:g=>{P(g,B(.5,.07,.5),0xc98b4e);P(g,B(.5,.55,.06),0xc98b4e,0,.3,-.22);four((x,z)=>P(g,B(.06,.45,.06),0x7a4e2a,x,-.25,z),.21,.21)},
+Mesa:g=>{P(g,C(.45,.45,.06),0xe0b078,0,.2);P(g,C(.05,.09,.55),0x6b4a30,0,-.1);P(g,C(.25,.25,.04),0x6b4a30,0,-.38)},
+'Sofá':g=>{P(g,B(.9,.2,.45),0x4a7fd6,0,-.1);P(g,B(.9,.4,.14),0x3d6bb8,0,.15,-.22);[-.48,.48].forEach(x=>P(g,B(.14,.36,.5),0x3d6bb8,x))},
+'Luminária':g=>{P(g,C(.18,.2,.05),0x333344,0,-.45);P(g,C(.02,.02,.8),0x888899);P(g,C(.13,.25,.25),0xffd66b,0,.45).material.emissive.set(0x996600)},
+'Árvore':g=>{P(g,C(.07,.1,.4),0x7a4e2a,0,-.3);[0,1,2].forEach(i=>P(g,K(.36-i*.08,.35),0x2e9e62,0,i*.2))},
+Planta:g=>{P(g,C(.18,.12,.25),0xd9603b,0,-.3);for(let i=0;i<7;i++){const a=i*.9;P(g,E(.11),0x3fbf6f,Math.cos(a)*.13,-.05+i*.04,Math.sin(a)*.13)}},
+Foguete:g=>{P(g,C(.18,.18,.6),0xeeeeee);P(g,K(.18,.3),0xff5555,0,.45);P(g,E(.08),0x55ccff,0,.1,.15);four((x,z)=>P(g,B(.1,.25,.1),0xff5555,x,-.32,z),.15,.15)},
+'Robô':g=>{P(g,B(.4,.4,.25),0x8899aa);P(g,B(.3,.25,.25),0xaabbcc,0,.36);[-.07,.07].forEach(x=>{P(g,E(.035),0x00ffcc,x,.38,.13).material.emissive.set(0x00aa88);P(g,B(.1,.25,.12),0x556677,x*1.6,-.33)});[-.27,.27].forEach(x=>P(g,C(.05,.05,.35),0x556677,x))},
+Carro:g=>{P(g,B(.8,.2,.4),0xe63946);P(g,B(.4,.18,.36),0xa8dadc,-.05,.19);four((x,z)=>P(g,C(.11,.11,.08),0x222222,x,-.1,z,Math.PI/2),.27,.21)},
+Casa:g=>{P(g,B(.6,.45,.6),0xfff1c9,0,-.15);P(g,K(.52,.35,4),0xc0453b,0,.25).rotation.y=Math.PI/4;P(g,B(.14,.24,.02),0x7a4e2a,0,-.25,.31)},
+'Boneco de neve':g=>{P(g,E(.27),0xffffff,0,-.22);P(g,E(.19),0xffffff,0,.15);P(g,E(.13),0xffffff,0,.42);P(g,K(.03,.15),0xff8c00,0,.42,.18,Math.PI/2);P(g,C(.09,.09,.15),0x222222,0,.58)},
+Cogumelo:g=>{P(g,C(.1,.14,.4),0xfff3d6,0,-.2);P(g,new T.SphereGeometry(.32,24,12,0,7,0,1.6),0xe63946);for(let i=0;i<5;i++)P(g,E(.045),0xffffff,Math.cos(i*1.26)*.2,.24,Math.sin(i*1.26)*.2)},
+TV:g=>{P(g,B(.8,.48,.06),0x15151c);P(g,B(.73,.41,.01),0x3a86ff,0,0,.035).material.emissive.set(0x123a88);P(g,B(.3,.05,.2),0x333333,0,-.29)}
+};
+const star=new T.Shape();for(let i=0;i<10;i++){const a=i*Math.PI/5+Math.PI/2,r=i%2?.14:.32;star[i?'lineTo':'moveTo'](Math.cos(a)*r,Math.sin(a)*r)}
+const heart=new T.Shape();heart.moveTo(0,-.3);heart.bezierCurveTo(-.55,.05,-.2,.45,0,.15);heart.bezierCurveTo(.2,.45,.55,.05,0,-.3);
+const ex=s=>new T.ExtrudeGeometry(s,{depth:.12,bevelSize:.02,bevelThickness:.02}).center();
+const GEO={Cubo:()=>B(.4,.4,.4),Esfera:()=>E(.25),Cilindro:()=>C(.2,.2,.5),Cone:()=>K(.25,.5),'Pirâmide':()=>K(.3,.45,4),Toro:()=>new T.TorusGeometry(.22,.09,16,32),'Nó':()=>new T.TorusKnotGeometry(.18,.06,80,12),Tetraedro:()=>new T.TetrahedronGeometry(.3),Octaedro:()=>new T.OctahedronGeometry(.3),Dodecaedro:()=>new T.DodecahedronGeometry(.28),Icosaedro:()=>new T.IcosahedronGeometry(.28),'Cápsula':()=>new T.CapsuleGeometry(.15,.3,6,16),Estrela:()=>ex(star),'Coração':()=>ex(heart),Prisma:()=>C(.27,.27,.4,3)};
+/* VFX: [cor, qtd, velocidade Y, espalhamento, altura, tamanho, modo] */
+const FX={Fogo:[0xff6a00,160,.5,.12,.6,.09],'Fumaça':[0x999999,80,.25,.15,1,.18],Neve:[0xffffff,250,-.25,.9,1.6,.035],Chuva:[0x7ab8ff,300,-1.8,.8,1.6,.025],'Faíscas':[0xffdd55,120,.9,.5,.5,.035],Bolhas:[0x99eeff,50,.2,.25,1,.07],Confete:[-1,200,-.35,.6,1.4,.04],'Vaga-lumes':[0xccff55,40,.02,.8,.8,.05,'fly'],Portal:[0x9b5cff,300,0,.45,0,.05,'ring'],'Fogos':[-1,220,0,.8,0,.05,'boom'],'Galáxia':[-1,400,0,.6,0,.03,'spin']};
 
-  const handMaskCanvas = document.createElement("canvas");
-  const handMaskCtx = handMaskCanvas.getContext("2d");
+const dc=document.createElement('canvas');dc.width=dc.height=32;const dx=dc.getContext('2d'),gr=dx.createRadialGradient(16,16,0,16,16,16);gr.addColorStop(0,'#fff');gr.addColorStop(1,'transparent');dx.fillStyle=gr;dx.fillRect(0,0,32,32);const dot=new T.CanvasTexture(dc);
+function makeFx(n){const[c,q,,,,sz]=FX[n],g=new T.Group(),geo=new T.BufferGeometry(),pos=new Float32Array(q*3),col=new Float32Array(q*3),seed=[];
+ for(let i=0;i<q;i++){const k=new T.Color(c<0?0:c);if(c<0)k.setHSL(Math.random(),1,.6);k.toArray(col,i*3);seed.push([Math.random(),Math.random()*6.283,Math.random(),Math.random()])}
+ geo.setAttribute('position',new T.BufferAttribute(pos,3));geo.setAttribute('color',new T.BufferAttribute(col,3));
+ const p=new T.Points(geo,new T.PointsMaterial({size:sz,map:dot,vertexColors:true,transparent:true,depthWrite:false,blending:n=='Fumaça'?T.NormalBlending:T.AdditiveBlending}));p.frustumCulled=false;g.add(p);g.userData.fx={n,pos,seed,geo};return g}
+function animFx({n,pos,seed,geo},t){const[,,vy,w,h,,mode]=FX[n];seed.forEach(([a,b,c,d],i)=>{let x,y,z,r=Math.sqrt(c)*w;
+ if(mode=='ring'){r=w*(.85+c*.2);const q=b+t*(1+d*2);x=Math.cos(q)*r;y=Math.sin(q)*r;z=(d-.5)*.08}
+ else if(mode=='spin'){const q=b%1*.5+(i%3)*2.094+c*5+t*.5;r=c*w;x=Math.cos(q)*r;z=Math.sin(q)*r;y=(d-.5)*.1*(1-c)}
+ else if(mode=='boom'){const l=(t*.5)%1,u=c*2-1,s=Math.sqrt(1-u*u)*w*Math.sqrt(l);x=Math.cos(b)*s;z=Math.sin(b)*s;y=u*w*Math.sqrt(l)-l*l*.5}
+ else if(mode=='fly'){x=Math.sin(t*.3*a+b)*w*c;y=Math.sin(t*.5+b*3)*h*.4;z=Math.cos(t*.4*d+b)*w*d}
+ else{const l=(a+t*Math.abs(vy)/h)%1,s=vy>0&&n!='Bolhas'?1-l*.6:1;x=Math.cos(b)*r*s+Math.sin(t*2+b)*.03;z=Math.sin(b)*r*s;y=vy>0?l*h-.2:h/2-l*h}
+ pos.set([x,y,z],i*3)});geo.attributes.position.needsUpdate=true}
 
-  let handLandmarker = null;
-  let lastVideoTime = -1;
+/* ---------- cena ---------- */
+let items=[],sel=null,grav=false,tab='Objetos';
+function add(type,pos,scale=1,color){let o;
+ if(OBJ[type]){o=new T.Group();OBJ[type](o)}else if(GEO[type]){o=new T.Group();P(o,GEO[type](),color??new T.Color().setHSL(Math.random(),.75,.6).getHex())}else if(FX[type])o=makeFx(type);else return;
+ o.userData.type=type;o.userData.vy=0;o.scale.setScalar(scale*.6);
+ if(pos)o.position.copy(pos);else{o.position.set((Math.random()-.5)*.3,-.1,-1.3).applyQuaternion(cam.quaternion)}
+ if(color!=null)paint(o,color);S.add(o);items.push(o);sel=o;return o}
+function paint(o,hex){o.userData.color=hex;const c=new T.Color(hex);if(o.userData.fx){const a=o.userData.fx.geo.attributes.color;for(let i=0;i<a.count;i++)a.setXYZ(i,c.r,c.g,c.b);a.needsUpdate=true}else o.traverse(m=>{if(m.isMesh&&!m.userData.pin)m.material.color.set(c)})}
+function anchor(o,on){o.userData.pinned=on;o.userData.vy=0;if(on){const m=new T.Mesh(new T.TorusGeometry(.35,.015,8,40),new T.MeshBasicMaterial({color:0x5ff2c4}));m.rotation.x=Math.PI/2;m.position.y=-.5;m.userData.pin=true;o.add(m)}else o.children.filter(m=>m.userData.pin).forEach(m=>{o.remove(m);m.geometry.dispose();m.material.dispose()})}
+let shown=null;
+function panel(){$('edit').hidden=!sel;if(!sel)return;const n=sel.scale.x/.6;if(shown!==sel){shown=sel;$('iCol').value='#'+new T.Color(sel.userData.color??sel.children[0].material?.color??0xffffff).getHexString()}
+ $('iScale').value=n;$('oScale').textContent=n.toFixed(1)+'x';$('bPin').textContent=sel.userData.pinned?'Soltar âncora':'Ancorar';$('bPin').className=sel.userData.pinned?'on':''}
+function del(o){if(!o)return;S.remove(o);o.traverse(m=>{m.geometry?.dispose();m.material?.dispose()});items=items.filter(i=>i!==o);if(sel===o)sel=null}
+const say=t=>{$('msg').textContent=t;clearTimeout(say.t);say.t=setTimeout(()=>$('msg').textContent='',3500)};
+function menu(){const L={Objetos:OBJ,Formas:GEO,VFX:FX};
+ $('tabs').innerHTML='';$('items').innerHTML='';
+ for(const k in L){const b=document.createElement('button');b.textContent=k;b.className=k==tab?'on':'';b.onclick=()=>{tab=k;menu()};$('tabs').append(b)}
+ for(const k in L[tab]){const b=document.createElement('button');b.textContent=k;b.onclick=()=>add(k);$('items').append(b)}}
+menu();
 
-  const ball = {
-    x: 0.5,
-    y: 0.5,
-    baseRadius: 58,
-    depthScore: parseFloat(depthSlider.value),
-    isGrabbed: false
-  };
+/* ---------- câmera e orientação ---------- */
+let facing='environment',stream,W,H,fpx=800,cover=1,hands=null,mirror=false;
+function resize(){W=innerWidth;H=innerHeight;R.setSize(W,H,false);const vw=v.videoWidth||W,vh=v.videoHeight||H;cover=Math.max(W/vw,H/vh);fpx=Math.max(vw,vh)/2/Math.tan(32.5*Math.PI/180)*cover;cam.fov=2*Math.atan(H/2/fpx)*180/Math.PI;cam.aspect=W/H;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);v.onresize=resize;
+async function camera(){stream?.getTracks().forEach(t=>t.stop());stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1280},height:{ideal:720}}});v.srcObject=stream;await v.play();mirror=stream.getVideoTracks()[0].getSettings().facingMode!=='environment';v.style.transform=mirror?'scaleX(-1)':'';resize()}
+const eu=new T.Euler(),qx=new T.Quaternion(-Math.SQRT1_2,0,0,Math.SQRT1_2),qs=new T.Quaternion(),Z=new T.Vector3(0,0,1),D=Math.PI/180;
+function orient(e){if(e.alpha==null)return;eu.set(e.beta*D,e.alpha*D,-e.gamma*D,'YXZ');cam.quaternion.setFromEuler(eu).multiply(qx).multiply(qs.setFromAxisAngle(Z,-(screen.orientation?.angle||0)*D))}
+$('go').onclick=async()=>{try{
+ const perm=window.DeviceOrientationEvent?.requestPermission?.();
+ await camera();if(await perm?.catch(()=>0)!=='denied')addEventListener('deviceorientation',orient);
+ $('start').remove();say('Carregando rastreamento de mãos…');loadHands();
+}catch(e){$('err').textContent='Não abriu a câmera. Use um endereço https e permita o acesso. ('+e.name+')'}};
+async function loadHands(){try{
+ const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+ const M=await import(base+'/vision_bundle.mjs'),fs=await M.FilesetResolver.forVisionTasks(base+'/wasm');
+ hands=await M.HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:'GPU'},runningMode:'VIDEO',numHands:2});
+ say('Mãos prontas. Escolha um item e faça a pinça.')}catch(e){say('Sem rastreamento de mãos. Arraste os objetos com o dedo.')}}
 
-  depthSlider.addEventListener("input", () => {
-    ball.depthScore = parseFloat(depthSlider.value);
-  });
+/* ---------- mãos: oclusão por profundidade ---------- */
+const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const PALM=[0,1,5, 0,5,9, 0,9,13, 0,13,17];
+const occ=new T.MeshBasicMaterial({colorWrite:false,side:T.DoubleSide});
+const ball=E(1),tube=C(1,1,1,8),up=new T.Vector3(0,1,0);
+const rigs=[0,1].map(()=>{const g=new T.Group(),mk=geo=>{const m=new T.Mesh(geo,occ);m.renderOrder=-10;m.frustumCulled=false;g.add(m);return m};
+ const pg=new T.BufferGeometry();pg.setAttribute('position',new T.BufferAttribute(new Float32Array(36),3));
+ const cursor=new T.Mesh(new T.TorusGeometry(.015,.003,8,24),new T.MeshBasicMaterial({color:0x5ff2c4,depthTest:false}));
+ S.add(g,cursor);g.visible=cursor.visible=false;
+ return{g,cursor,j:Array.from({length:21},()=>mk(ball)),b:BONES.map(()=>mk(tube)),palm:mk(pg),held:null,pinch:false,depth:0,off:new T.Vector3()}});
+function updateHand(h,lm,w){const vw=v.videoWidth,vh=v.videoHeight;
+ const px=lm.map(p=>{let x=p.x*vw*cover+(W-vw*cover)/2;return[mirror?W-x:x,p.y*vh*cover+(H-vh*cover)/2]});
+ let real=0,img=0;for(const[a,b]of[[0,5],[0,17],[5,17],[0,9]]){real+=Math.hypot(w[a].x-w[b].x,w[a].y-w[b].y);img+=Math.hypot(px[a][0]-px[b][0],px[a][1]-px[b][1])}
+ const d=T.MathUtils.clamp(fpx*real/img,.15,2);h.depth=h.g.visible?h.depth+(d-h.depth)*.4:d;
+ const pts=px.map(([x,y],i)=>{const z=h.depth+w[i].z;return new T.Vector3((x-W/2)/fpx*z,-(y-H/2)/fpx*z,-z).applyMatrix4(cam.matrixWorld)});
+ pts.forEach((p,i)=>{h.j[i].position.copy(p);h.j[i].scale.setScalar(i%4==0&&i?.008:.011)});
+ BONES.forEach(([a,b],i)=>{const m=h.b[i],d=pts[b].clone().sub(pts[a]),L=d.length();m.position.copy(pts[a]).addScaledVector(d,.5);m.quaternion.setFromUnitVectors(up,d.normalize());m.scale.set(.01,L,.01)});
+ const at=h.palm.geometry.attributes.position;PALM.forEach((k,i)=>at.setXYZ(i,...pts[k].toArray()));at.needsUpdate=true;
+ h.g.visible=h.cursor.visible=true;
+ /* pinça */
+ const size=Math.hypot(w[0].x-w[9].x,w[0].y-w[9].y,w[0].z-w[9].z),gap=Math.hypot(w[4].x-w[8].x,w[4].y-w[8].y,w[4].z-w[8].z)/size;
+ const was=h.pinch;h.pinch=gap<(was?.55:.35);
+ const mid=pts[4].clone().add(pts[8]).multiplyScalar(.5);h.cursor.position.copy(mid);h.cursor.quaternion.copy(cam.quaternion);h.cursor.scale.setScalar(h.pinch?.7:1.3);
+ const sx=(px[4][0]+px[8][0])/2,sy=(px[4][1]+px[8][1])/2;
+ if(h.pinch&&!was){h.held=pick(sx,sy);if(h.held){sel=h.held;if(sel.userData.pinned)h.held=null}if(h.held){h.off.copy(h.held.position).sub(mid);h.ang=Math.atan2(px[9][1]-px[0][1],px[9][0]-px[0][0])}}
+ if(!h.pinch)h.held=null;
+ if(h.held){h.off.multiplyScalar(.85);const other=rigs.find(r=>r!==h&&r.held===h.held);
+  if(other){const dist=mid.distanceTo(other.cursor.position);if(h.two)h.held.scale.multiplyScalar(T.MathUtils.clamp(dist/h.two,.9,1.1));h.two=dist}
+  else{h.two=0;h.held.position.copy(mid).add(h.off);const a=Math.atan2(px[9][1]-px[0][1],px[9][0]-px[0][0]);let da=Math.atan2(Math.sin(a-h.ang),Math.cos(a-h.ang));h.held.rotateOnWorldAxis(Z.clone().applyQuaternion(cam.quaternion),-da);h.held.rotateY(da);h.ang=a}
+  h.held.userData.vy=0}}
+function pick(x,y){let best=null,bd=1e9;for(const o of items){const p=o.position.clone().project(cam);if(p.z>1)continue;const d=Math.hypot((p.x+1)*W/2-x,(1-p.y)*H/2-y),r=Math.max(45,.3*o.scale.x*fpx/o.position.length());if(d<r&&d<bd){bd=d;best=o}}return best}
 
-  resetBtn.addEventListener("click", () => {
-    ball.x = 0.5;
-    ball.y = 0.5;
-    ball.depthScore = 0.17;
-    depthSlider.value = 0.17;
-  });
+/* ---------- toque ---------- */
+let drag=null;
+cv.onpointerdown=e=>{drag=pick(e.clientX,e.clientY);if(drag){sel=drag;if(drag.userData.pinned)drag=null;else drag.userData.r=drag.position.length()}};
+cv.onpointermove=e=>{if(!drag)return;drag.position.set((e.clientX-W/2)/fpx,-(e.clientY-H/2)/fpx,-1).normalize().multiplyScalar(drag.userData.r).applyQuaternion(cam.quaternion)};
+cv.onpointerup=cv.onpointercancel=()=>drag=null;
 
-  async function initMediaPipe() {
-    const vision = await FilesetResolver.forVisionTasks(
-      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-    );
-    handLandmarker = await HandLandmarker.createFromOptions(vision, {
-      baseOptions: {
-        modelAssetPath:
-          "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
-        delegate: "GPU"
-      },
-      runningMode: "VIDEO",
-      numHands: 2,
-      minHandDetectionConfidence: 0.65,
-      minHandPresenceConfidence: 0.65,
-      minTrackingConfidence: 0.65
-    });
+/* ---------- botões ---------- */
+const act=(id,f)=>$(id).onclick=f;
+act('bCam',async()=>{facing=facing=='user'?'environment':'user';try{await camera()}catch(e){say('Essa câmera não está disponível.')}});
+act('bGrav',()=>{grav=!grav;$('bGrav').className=grav?'on':''});
+$('iCol').oninput=e=>sel&&paint(sel,e.target.value);
+$('iScale').oninput=e=>sel?.scale.setScalar(e.target.value*.6);
+act('bPin',()=>sel&&anchor(sel,!sel.userData.pinned));
+act('bDup',()=>sel&&add(sel.userData.type,sel.position.clone().add(new T.Vector3(.2,0,0)),sel.scale.x/.6,sel.userData.color??sel.children[0].material?.color.getHex()));
+act('bDel',()=>del(sel));act('bClear',()=>[...items].forEach(del));
+act('bSave',()=>{try{localStorage.arbox=JSON.stringify(items.map(o=>[o.userData.type,o.position.toArray(),o.scale.x/.6,o.userData.color??null,o.quaternion.toArray(),!!o.userData.pinned]));say('Cena salva.')}catch(e){say('Este navegador não deixou salvar.')}});
+act('bLoad',()=>{try{const d=JSON.parse(localStorage.arbox);[...items].forEach(del);d.forEach(([t,p,s,c,q,f])=>{const o=add(t,new T.Vector3(...p),s,c);if(o){o.quaternion.fromArray(q);if(f)anchor(o,true)}});say('Cena carregada.')}catch(e){say('Nenhuma cena salva ainda.')}});
+act('bPhoto',()=>{const k=document.createElement('canvas');k.width=cv.width;k.height=cv.height;const x=k.getContext('2d'),r=cv.width/W,vw=v.videoWidth*cover*r,vh=v.videoHeight*cover*r;x.save();if(mirror){x.translate(k.width,0);x.scale(-1,1)}x.drawImage(v,(k.width-vw)/2,(k.height-vh)/2,vw,vh);x.restore();rigs.forEach(h=>h.cursor.visible=false);R.render(S,cam);x.drawImage(cv,0,0);const a=document.createElement('a');a.download='meu-quarto-ar.png';a.href=k.toDataURL();a.click()});
 
-    startCamera();
-  }
-
-  async function startCamera() {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
-        audio: false
-      });
-      video.srcObject = stream;
-      video.addEventListener("loadeddata", () => {
-        statusEl.textContent = "Câmera ativa • Mova a mão livremente";
-        requestAnimationFrame(renderLoop);
-      });
-    } catch (err) {
-      statusEl.textContent = "Erro ao acessar câmera: " + err.message;
-    }
-  }
-
-  function estimateHandDepth(landmarks) {
-    const wrist = landmarks[0];
-    const indexMcp = landmarks[5];
-    const pinkyMcp = landmarks[17];
-    const middleMcp = landmarks[9];
-
-    const d1 = Math.hypot(indexMcp.x - wrist.x, indexMcp.y - wrist.y);
-    const d2 = Math.hypot(pinkyMcp.x - wrist.x, pinkyMcp.y - wrist.y);
-    const d3 = Math.hypot(middleMcp.x - wrist.x, middleMcp.y - wrist.y);
-    return (d1 + d2 + d3) / 3;
-  }
-
-  function drawRedBall(cx, cy, radius, grabbed) {
-    ctx.save();
-
-    ctx.beginPath();
-    ctx.arc(cx + 8, cy + 12, radius * 0.96, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
-    ctx.fill();
-
-    const grad = ctx.createRadialGradient(
-      cx - radius * 0.32,
-      cy - radius * 0.32,
-      radius * 0.08,
-      cx,
-      cy,
-      radius
-    );
-    grad.addColorStop(0, "#ff9e9e");
-    grad.addColorStop(0.25, "#ff2a2a");
-    grad.addColorStop(0.75, "#b80000");
-    grad.addColorStop(1, "#4a0000");
-
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.fillStyle = grad;
-    ctx.fill();
-
-    if (grabbed) {
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
-      ctx.stroke();
-    }
-
-    ctx.beginPath();
-    ctx.ellipse(
-      cx - radius * 0.32,
-      cy - radius * 0.32,
-      radius * 0.22,
-      radius * 0.12,
-      -Math.PI / 4,
-      0,
-      Math.PI * 2
-    );
-    ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
-    ctx.fill();
-
-    ctx.restore();
-  }
-
-  function drawHandOcclusionMask(landmarks, w, h, handDepth) {
-    handMaskCanvas.width = w;
-    handMaskCanvas.height = h;
-    handMaskCtx.clearRect(0, 0, w, h);
-
-    const pt = (idx) => ({
-      x: (1 - landmarks[idx].x) * w,
-      y: landmarks[idx].y * h
-    });
-
-    const scale = Math.max(0.6, handDepth / 0.16);
-
-    handMaskCtx.save();
-    handMaskCtx.fillStyle = "#ffffff";
-    handMaskCtx.strokeStyle = "#ffffff";
-    handMaskCtx.lineCap = "round";
-    handMaskCtx.lineJoin = "round";
-
-    const palmIndices = [0, 1, 2, 5, 9, 13, 17];
-    handMaskCtx.beginPath();
-    palmIndices.forEach((idx, i) => {
-      const p = pt(idx);
-      if (i === 0) handMaskCtx.moveTo(p.x, p.y);
-      else handMaskCtx.lineTo(p.x, p.y);
-    });
-    handMaskCtx.closePath();
-    handMaskCtx.fill();
-    handMaskCtx.lineWidth = 26 * scale;
-    handMaskCtx.stroke();
-
-    const fingers = [
-      { joints: [1, 2, 3, 4], width: 22 * scale },
-      { joints: [5, 6, 7, 8], width: 19 * scale },
-      { joints: [9, 10, 11, 12], width: 20 * scale },
-      { joints: [13, 14, 15, 16], width: 18 * scale },
-      { joints: [17, 18, 19, 20], width: 15 * scale }
-    ];
-
-    for (const f of fingers) {
-      for (let i = 0; i < f.joints.length - 1; i++) {
-        const p1 = pt(f.joints[i]);
-        const p2 = pt(f.joints[i + 1]);
-        handMaskCtx.beginPath();
-        handMaskCtx.moveTo(p1.x, p1.y);
-        handMaskCtx.lineTo(p2.x, p2.y);
-        handMaskCtx.lineWidth = f.width * (1 - i * 0.14);
-        handMaskCtx.stroke();
-      }
-    }
-
-    const wrist = pt(0);
-    const mid = pt(9);
-    const dx = wrist.x - mid.x;
-    const dy = wrist.y - mid.y;
-    handMaskCtx.beginPath();
-    handMaskCtx.moveTo(wrist.x, wrist.y);
-    handMaskCtx.lineTo(wrist.x + dx * 0.9, wrist.y + dy * 0.9);
-    handMaskCtx.lineWidth = 54 * scale;
-    handMaskCtx.stroke();
-
-    handMaskCtx.filter = "blur(2.5px)";
-    handMaskCtx.drawImage(handMaskCanvas, 0, 0);
-    handMaskCtx.filter = "none";
-
-    handMaskCtx.globalCompositeOperation = "source-in";
-    handMaskCtx.save();
-    handMaskCtx.translate(w, 0);
-    handMaskCtx.scale(-1, 1);
-    handMaskCtx.drawImage(video, 0, 0, w, h);
-    handMaskCtx.restore();
-
-    handMaskCtx.restore();
-
-    ctx.drawImage(handMaskCanvas, 0, 0);
-  }
-
-  function renderLoop() {
-    if (video.readyState >= 2) {
-      const w = video.videoWidth;
-      const h = video.videoHeight;
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w;
-        canvas.height = h;
-      }
-
-      ctx.save();
-      ctx.translate(w, 0);
-      ctx.scale(-1, 1);
-      ctx.drawImage(video, 0, 0, w, h);
-      ctx.restore();
-
-      let results = null;
-      if (video.currentTime !== lastVideoTime) {
-        lastVideoTime = video.currentTime;
-        results = handLandmarker.detectForVideo(video, performance.now());
-      }
-
-      const handsInFront = [];
-      let anyGrabbing = false;
-
-      if (results && results.landmarks && results.landmarks.length > 0) {
-        for (const landmarks of results.landmarks) {
-          const handDepth = estimateHandDepth(landmarks);
-
-          const thumbX = (1 - landmarks[4].x) * w;
-          const thumbY = landmarks[4].y * h;
-          const indexX = (1 - landmarks[8].x) * w;
-          const indexY = landmarks[8].y * h;
-
-          const pinchDist = Math.hypot(thumbX - indexX, thumbY - indexY);
-          const pinchCenterX = (thumbX + indexX) / 2;
-          const pinchCenterY = (thumbY + indexY) / 2;
-
-          const ballPxX = ball.x * w;
-          const ballPxY = ball.y * h;
-          const currentRadius = ball.baseRadius * (ball.depthScore / 0.17);
-          const distToBall = Math.hypot(pinchCenterX - ballPxX, pinchCenterY - ballPxY);
-
-          const pinchThreshold = Math.max(38, 220 * handDepth);
-          if (pinchDist < pinchThreshold && (distToBall < currentRadius * 1.45 || ball.isGrabbed)) {
-            anyGrabbing = true;
-            ball.x = pinchCenterX / w;
-            ball.y = pinchCenterY / h;
-            ball.depthScore = ball.depthScore * 0.85 + handDepth * 0.15;
-            depthSlider.value = ball.depthScore.toFixed(3);
-          }
-
-          if (handDepth >= ball.depthScore - 0.004) {
-            handsInFront.push({ landmarks, handDepth });
-          }
-        }
-      }
-
-      ball.isGrabbed = anyGrabbing;
-
-      const dynamicRadius = Math.max(24, Math.min(140, ball.baseRadius * (ball.depthScore / 0.17)));
-      drawRedBall(ball.x * w, ball.y * h, dynamicRadius, ball.isGrabbed);
-
-      for (const item of handsInFront) {
-        drawHandOcclusionMask(item.landmarks, w, h, item.handDepth);
-      }
-
-      if (ball.isGrabbed) {
-        badgeEl.textContent = "SEGURANDO A BOLA (Pinça ativa)";
-        badgeEl.className = "badge grab";
-      } else if (handsInFront.length > 0) {
-        badgeEl.textContent = "MÃO NA FRENTE (Por cima da bola)";
-        badgeEl.className = "badge front";
-      } else if (results && results.landmarks && results.landmarks.length > 0) {
-        badgeEl.textContent = "MÃO ATRÁS (Por baixo da bola)";
-        badgeEl.className = "badge back";
-      } else {
-        badgeEl.textContent = "Mostre a mão para a câmera";
-        badgeEl.className = "badge back";
-      }
-    }
-
-    requestAnimationFrame(renderLoop);
-  }
-
-  initMediaPipe();
+/* ---------- loop ---------- */
+let last=0,prev=0;
+R.setAnimationLoop(ms=>{const t=ms/1000,dt=Math.min(t-prev,.05);prev=t;cam.updateMatrixWorld();
+ if(hands&&v.readyState>1&&v.currentTime!==last){last=v.currentTime;const r=hands.detectForVideo(v,ms);
+  rigs.forEach((h,i)=>{if(r.landmarks[i])updateHand(h,r.landmarks[i],r.worldLandmarks[i]);else{h.g.visible=h.cursor.visible=false;h.held=null;h.pinch=false}})}
+ for(const o of items){if(o.userData.fx){animFx(o.userData.fx,t);continue}
+  if(grav&&!o.userData.pinned&&o!==drag&&!rigs.some(h=>h.held===o)){const min=FLOOR+.3*o.scale.x;o.userData.vy-=3*dt;o.position.y+=o.userData.vy*dt;if(o.position.y<min){o.position.y=min;o.userData.vy*=-.35}}}
+ panel();R.render(S,cam)});
+resize();
 </script>
 </body>
 </html>
